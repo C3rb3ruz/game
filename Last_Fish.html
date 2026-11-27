@@ -428,14 +428,14 @@ const FX={on,
  hammer(p,t){if(!on())return;const a=pPos(t);ring(a.x,a.y,{c:'#ffb066',s:2});burst(a.x,a.y,{n:10,ch:['🍂','✦'],c:['#ffb066'],r:80});shake(7)}
 };
 
-const alive=()=>G.pl.filter(p=>p.alive),cur=()=>G.pl[G.t],opps=p=>alive().filter(q=>q!==p&&q.team!==p.team);
+const alive=()=>G.pl.filter(p=>p.alive),cur=()=>G.pl[G.t],others=p=>alive().filter(q=>q!==p),opps=p=>others(p).filter(q=>q.team!==p.team);
 const VAL={atk:5,inst:5,item:4,spell:4,curse:2,enc:1};
 const worst=a=>a.slice().sort((x,y)=>VAL[x.t]-VAL[y.t])[0];
 const log=m=>{G.log.push(m);if(G.log.length>60)G.log.shift();render()};
 const toast=m=>{G.toast=m;render();setTimeout(()=>{if(G.toast===m){G.toast=null;render()}},1800)};
-const ask=(title,opts,sub)=>new Promise(res=>{if(MP.host&&G&&G.online&&MP.actionPlayerIndex!==null&&MP.actionPlayerIndex!==G.online.hostIndex){askRemote(MP.actionPlayerIndex,title,opts,sub).then(res);return}G.modal={title,opts,sub,res};render()});
-async function pick(p,title,opts,o={}){if(!opts.length)return null;if(p.ai)return o.ai?o.ai(opts):opts[0].val;if(MP.host&&G&&G.online&&p.i!==G.online.hostIndex)return askRemote(p.i,title,opts,o.sub);await ensureView(p.i);const r=await ask(title,opts,o.sub);if(G.hot&&G.t!==p.i)G.view=-1;return r}
-async function ensureView(i){if(G.online){G.view=i===G.online.hostIndex?i:-1;return}if(!G.hot||G.view===i)return;G.view=i;await new Promise(r=>{G.handoff={i,res:r};render()})}
+const ask=(title,opts,sub)=>new Promise(res=>{G.modal={title,opts,sub,res};render()});
+async function pick(p,title,opts,o={}){if(!opts.length)return null;if(p.ai)return o.ai?o.ai(opts):opts[0].val;if(MP.host&&G&&G.online&&p.i!==G.online.hostIndex)return askRemote(p.i,title,opts,o.sub);await ensureView(p.i);const r=await ask(title,opts,o.sub);if(G.hot&&!G.online&&G.t!==p.i)G.view=-1;return r}
+async function ensureView(i){if(G.online){G.view=G.online.hostIndex;return}if(!G.hot||G.view===i)return;G.view=i;await new Promise(r=>{G.handoff={i,res:r};render()})}
 const pickCard=(p,title,cards,o={})=>{if(!cards.length)return null;const opts=cards.map(c=>({label:c.name,card:c,val:c}));if(o.opt)opts.push({label:o.opt,val:null});return pick(p,title,opts,{ai:()=>o.ai?o.ai(cards):worst(cards),sub:o.sub})};
 const pickPlayer=(p,title,ps,o={})=>pick(p,title,ps.map(q=>({label:q.name+' ('+q.ch.n.split(',')[0]+')',val:q})),{ai:()=>o.ai?o.ai(ps):rnd(ps)});
 const yn=(p,title,def=true)=>pick(p,title,[{label:'Yes',val:true},{label:'No',val:false}],{ai:()=>def});
@@ -473,7 +473,7 @@ async function equip(p,c,from){if(p.items.length>=3){const o=await pickCard(p,'M
 
 // ---------- responses (instants)
 function canResp(r,h,x){if(h.t!=='inst'&&h.id!=='chain')return false;const k=x.card,tg=x.ts&&x.ts.includes(r),atk=k.t==='atk';
- switch(h.id){case'shine':return atk;case'guard':case'gourd':return atk&&tg&&!x.noR;case'chain':return atk&&tg&&r.hp>h.sac;case'seren':case'chrono':return true}return false}
+ switch(h.id){case'shine':return atk;case'guard':return atk&&tg&&!x.noR&&alive().some(q=>q!==r&&!q.f.shield);case'gourd':return atk&&tg&&!x.noR;case'chain':return atk&&tg&&r.hp>h.sac;case'seren':case'chrono':return true}return false}
 async function resp(x){if(x.noR2)return null;
  const order=[];let i=x.src.i;for(let k=1;k<G.pl.length;k++){const q=G.pl[(i+k)%G.pl.length];if(q.alive)order.push(q)}
  for(const r of order){for(;;){const opts=r.hand.filter(h=>canResp(r,h,x));if(!opts.length)break;
@@ -488,7 +488,7 @@ async function resp(x){if(x.noR2)return null;
   if(ch.id==='seren'){if(x.src===cur())G.endTurn=1;return'ser'}
   if(ch.id==='chain'){await dmg(r,x.src,1,{});return'neg'}
   if(ch.id==='gourd'){r.f.gourd=1;continue}
-  if(ch.id==='guard'){const to=await pickPlayer(r,'Redirect the attack to…',alive().filter(q=>q!==r));if(to)return{redir:to}}}}
+  if(ch.id==='guard'){const to=await pickPlayer(r,'Redirect the attack to…',alive().filter(q=>q!==r&&!q.f.shield));if(to)return{redir:to}}}}
  return null}
 function aiResp(r,opts,x){const atk=x.card.t==='atk';if(!atk&&x.card.t!=='curse'&&Math.random()<.8)return null;if(!atk&&Math.random()<.5)return null;
  if(atk&&r.hp>2&&r.items.length>1&&Math.random()<.5)return null;const pri=['shine','guard','chain','gourd','chrono','seren'];return opts.sort((a,b)=>pri.indexOf(a.id)-pri.indexOf(b.id))[0]}
@@ -547,7 +547,7 @@ const E={crush:basic,sands:basic,spear:basic,strike:basic,flash:basic,impale:bas
   for(let i=0;i<k;i++){const all=G.pl.flatMap(q=>q.items.map(x=>[q,x]));if(!all.length)break;const it=await pickCard(p,'Shuffle which equipped card into the deck?',all.map(a=>a[1]),{ai:cs=>cs.find(x=>all.find(a=>a[1]===x)[0]!==p)||cs[0]});const ow=all.find(a=>a[1]===it)[0];ow.items.splice(ow.items.indexOf(it),1);G.dk.push(it)}shuf(G.dk)},
  dup:async p=>{p.f.dup=1;p.f.dupUsed=1},
  scales:async(p,c,ts)=>{const t=ts[0];if(p.hand.length)await gift(p,t);if(t.items.length){const it=await pickCard(p,'Take which item?',t.items,{ai:cs=>cs[0]});t.items.splice(t.items.indexOf(it),1);await equip(p,it,'steal')}},
- watch:async(p,c,ts)=>{if(!p.ai)await ask(`${ts[0].name}'s hand`,[{label:'OK',val:1},...ts[0].hand.map(x=>({label:x.name,card:x,val:1}))].slice(0,1).concat(ts[0].hand.map(x=>({label:x.name,card:x,val:1}))))},
+ watch:async(p,c,ts)=>{if(!p.ai)await pick(p,`${ts[0].name}'s hand`,[{label:'OK',val:1},...ts[0].hand.map(x=>({label:x.name,card:x,val:1}))].slice(0,1).concat(ts[0].hand.map(x=>({label:x.name,card:x,val:1}))))},
  dark:async(p,c,ts)=>{const z=p.ch.id==='zara'&&opps(p).length<=2?1:0;for(const t of ts){const r=await dmg(p,t,1+z,{});if(r.hp>0)heal(p,1)}},
  pyr:async p=>{const c=await pickCard(p,'Take a card from the discard pile',G.dd,{ai:cs=>cs.slice().sort((a,b)=>VAL[b.t]-VAL[a.t])[0]});if(c){G.dd.splice(G.dd.indexOf(c),1);p.hand.push(c);log(`${p.name} takes ${c.name} from the discard pile.`)}},
  scroll:async p=>{G.dd.push(...p.hand.splice(0));p.hp=3;log(`${p.name} is fully healed.`);await draw(p,2)},
@@ -581,18 +581,18 @@ const hasT=(p,t)=>p.hand.filter(c=>c.t===t);
 const EN={
  heron:p=>destroy(p,1,null),
  acad:async p=>{const[c]=discover(p,1);if(c){p.hand.push(c);if(c.t==='spell')await draw(p,1)}},
- sandshark:async p=>{const a=hasT(p,'atk');if(a.length&&await yn(p,'Discard an Attack to draw 2?')){const c=await pickCard(p,'Discard which Attack?',a);p.hand.splice(p.hand.indexOf(c),1);G.dd.push(c);await draw(p,2)}else await dmg(null,p,1,{})},
+ sandshark:async p=>{const a=hasT(p,'atk');if(a.length){if(await yn(p,'Discard an Attack to draw 2?')){const c=await pickCard(p,'Discard which Attack?',a);p.hand.splice(p.hand.indexOf(c),1);G.dd.push(c);await draw(p,2)}}else await dmg(null,p,1,{})},
  salam:async p=>{const{found,others}=discoverUntil(p,c=>c.t==='spell');putBack(others);if(found){p.hand.push(found);log(`${p.name} finds ${found.name}.`)}},
  vineyard:async()=>{for(const q of alive())await discardN(q,1,{rand:1})},
  grave:async p=>{const it=G.dd.filter(c=>c.t==='item');if(p.hand.length&&it.length&&await yn(p,'Discard 1 to equip an Item from the discard pile?')){await discardN(p,1);const c=await pickCard(p,'Equip which Item?',G.dd.filter(c=>c.t==='item'),{ai:cs=>cs[0]});G.dd.splice(G.dd.indexOf(c),1);await equip(p,c,'dd')}},
- mirage:async p=>{const os=opps(p);if(os.length&&await yn(p,'Switch hands with another player?',false)){const t=await pickPlayer(p,'Switch with…',os);[p.hand,t.hand]=[t.hand,p.hand];log(`${p.name} swaps hands with ${t.name}.`)}},
+ mirage:async p=>{const os=others(p);if(os.length&&await yn(p,'Switch hands with another player?',false)){const t=await pickPlayer(p,'Switch hands with…',os);[p.hand,t.hand]=[t.hand,p.hand];log(`${p.name} swaps hands with ${t.name}.`)}},
  burt:p=>draw(p,2),rainbow:p=>draw(p,1),
  scale:async p=>{const a=p.hand.filter(c=>c.t==='atk'||c.t==='spell');if(a.length&&await yn(p,'Discard an Attack or Spell to draw 2?')){const c=await pickCard(p,'Discard which?',a);p.hand.splice(p.hand.indexOf(c),1);G.dd.push(c);await draw(p,2)}else await dmg(null,p,1,{})},
  expe:async p=>{await draw(p,1);const os=opps(p);if(p.hand.length&&os.length){const t=await pickPlayer(p,'Gift a card to…',os);await gift(p,t)}},
  market:async p=>{const os=opps(p);if(!os.length)return;const t=await pickPlayer(p,'Trade with…',os);const a=p.hand.length?p.hand.splice(Math.random()*p.hand.length|0,1)[0]:null,b=t.hand.length?t.hand.splice(Math.random()*t.hand.length|0,1)[0]:null;if(a)t.hand.push(a);if(b)p.hand.push(b);log(`${p.name} and ${t.name} swap a random card.`)},
- triclops:async p=>{p.f.noAtk=1;const a=G.dd.filter(c=>c.t==='atk');if(a.length){const c=await pickCard(p,'Take an Attack from the discard pile',a,{ai:cs=>cs[0]});G.dd.splice(G.dd.indexOf(c),1);p.hand.push(c);log(`${p.name} takes ${c.name} from the discard pile.`)}},
+ triclops:async p=>{p.f.noAtk=1;const a=G.dd.filter(c=>c.t==='atk');if(a.length&&await yn(p,'Take an Attack from the discard pile?')){const c=await pickCard(p,'Take an Attack from the discard pile',a,{ai:cs=>cs[0]});G.dd.splice(G.dd.indexOf(c),1);p.hand.push(c);log(`${p.name} takes ${c.name} from the discard pile.`)}},
  gov:async()=>{for(const q of alive())await draw(q,1);G.five=1;render();await wait(1800);G.five=0;render()},
- dungeon:async p=>{for(const q of opps(p))if(q.hand.length>3){const c=await pickCard(q,'Gift a card to '+p.name,q.hand);q.hand.splice(q.hand.indexOf(c),1);p.hand.push(c);log(`${q.name} gifts a card to ${p.name}.`)}},
+ dungeon:async p=>{for(const q of others(p))if(q.hand.length>3){const c=await pickCard(q,'Gift a card to '+p.name,q.hand);q.hand.splice(q.hand.indexOf(c),1);p.hand.push(c);log(`${q.name} gifts a card to ${p.name}.`)}},
  friend:async()=>{const l=alive(),m=Math.min(...l.map(q=>q.hand.length)),w=l.filter(q=>q.hand.length===m);if(w.length>1){for(const q of w)await draw(q,1)}else for(const q of l)if(q!==w[0]&&q.hand.length)await gift(q,w[0],{rand:1})},
  crab:async p=>{const o=[];if(hasT(p,'item').length)o.push({label:'Discard Item → draw 2',val:'item'});if(hasT(p,'atk').length)o.push({label:'Discard Attack → draw 1',val:'atk'});if(!o.length)return;o.push({label:'Skip',val:null});const m=await pick(p,'Treasure Crab',o,{ai:()=>o[0].val});if(!m)return;const c=await pickCard(p,'Discard which?',hasT(p,m));p.hand.splice(p.hand.indexOf(c),1);G.dd.push(c);await draw(p,m==='item'?2:1)},
  price:async p=>{const all=G.pl.flatMap(q=>q.items.map(x=>[q,x])),os=opps(p);if(!p.hand.length||!all.length||!os.length||!await yn(p,'Gift 1 card to shuffle an equipped card into the deck?',false))return;const t=await pickPlayer(p,'Gift to…',os);await gift(p,t);const it=await pickCard(p,'Shuffle which equipped card?',all.map(a=>a[1]),{ai:cs=>cs[0]});const ow=all.find(a=>a[1]===it)[0];ow.items.splice(ow.items.indexOf(it),1);G.dk.push(it);shuf(G.dk)},
@@ -601,8 +601,8 @@ const EN={
  camp:async p=>{p.f.shield=1;p.shieldUntil=1},
  lemon:async p=>{const m=await pick(p,'Lemon or Pickle?',[{label:'Draw 1, no Items this turn',val:1},{label:'Heal 1, no Attacks this turn',val:2}],{ai:()=>p.hp<3?2:1});if(m===1){await draw(p,1);p.f.noItem=1}else{heal(p,1);p.f.noAtk=1}},
  black:async p=>{if(p.hand.length<2||!await yn(p,'Shuffle two cards from your hand into the deck to draw 1?',false))return;for(let i=0;i<2;i++){const c=await pickCard(p,`Shuffle which card? (${i+1}/2)`,p.hand);p.hand.splice(p.hand.indexOf(c),1);G.dk.push(c)}shuf(G.dk);await draw(p,1)},
- shadows:async p=>{const os=opps(p).filter(q=>q.hand.length);if(!os.length)return;const t=await pickPlayer(p,'Who must gift you a card?',os);const c=await pickCard(t,'Gift a card to '+p.name,t.hand);t.hand.splice(t.hand.indexOf(c),1);p.hand.push(c);log(`${t.name} gifts a card to ${p.name}.`)},
- last:async p=>{if(p.hand.length&&await yn(p,'Discard your whole hand to draw 3 and heal 1?',p.hand.length<3)){G.dd.push(...p.hand.splice(0));await draw(p,3);heal(p,1)}},
+ shadows:async p=>{const os=others(p).filter(q=>q.hand.length);if(!os.length)return;const t=await pickPlayer(p,'Who must gift you a card?',os);const c=await pickCard(t,'Gift a card to '+p.name,t.hand);t.hand.splice(t.hand.indexOf(c),1);p.hand.push(c);log(`${t.name} gifts a card to ${p.name}.`)},
+ last:async p=>{if(await yn(p,'Discard your whole hand to draw 3 and heal 1?',p.hand.length<3)){G.dd.push(...p.hand.splice(0));await draw(p,3);heal(p,1)}},
  settle:async p=>{if(!G.dd.length)return;const c=rnd(G.dd);G.dd.splice(G.dd.indexOf(c),1);p.hand.push(c);log(`${p.name} unearths ${c.name}.`)},
  valley:async p=>{if(!heal(p,1))await draw(p,1)},
  blessing:async p=>{heal(p,1);const r=alive().find(q=>q.ch.id==='river');if(r&&G.dd.length&&await yn(r,'Blessing: take a card from the discard pile?')){const c=await pickCard(r,'Take which card?',G.dd,{ai:cs=>cs.slice().sort((a,b)=>VAL[b.t]-VAL[a.t])[0]});G.dd.splice(G.dd.indexOf(c),1);r.hand.push(c);if(r===p)await draw(p,3)}},
@@ -627,7 +627,7 @@ async function turn(){const p=cur();p.f={};if(p.bind){p.f.noAtk=1;p.bind=0}p.shi
  if(!G.ek.length){G.ek=shuf(G.ed.splice(0))}
  const e=G.ek.pop();if(e){G.show=e;log(`📖 Encounter: ${e.name} — ${e.tx}`);if(FX.on())await FX.enc(e,p);else await wait(G.fast?0:900);await EN[e.id](p,e);if(e.id==='camp')G.camp=e;else G.ed.push(e)}
  G.encDone=true;render();
- if(p.alive&&!G.over){if(p.ai)await aiTurn(p);else{await ensureView(p.i);await new Promise(r=>{G.endAct=r;G.mode='act';render()})}G.mode=null;if(G.hot&&!p.ai)G.view=-1}
+ if(p.alive&&!G.over){if(p.ai)await aiTurn(p);else{await ensureView(p.i);await new Promise(r=>{G.endAct=r;G.mode='act';render()})}G.mode=null;if(G.hot&&!G.online&&!p.ai)G.view=-1}
  for(const q of G.pl){q.f.gourd=0;if(q.f.re){const it=q.f.re;q.f.re=null;const i=G.dd.indexOf(it);if(i>=0){G.dd.splice(i,1);await equip(q,it,'steal')}}}
  p.hurt=0;p.turns++;p.f.shield=0}
 async function run(){while(!G.over){G.pl.forEach(q=>{if(q.shieldUntil&&q!==cur())q.f.shield=1});await turn();if(G.over)break;do{G.t=(G.t+1)%G.pl.length}while(!cur().alive);if(G.t===0&&G.camp){G.ed.push(G.camp);G.camp=null}}render()}
@@ -732,7 +732,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  if(a==='end'){G.sel=null;G.prev=null;G.endAct()}
  if(a==='draw5'){if(me.f.acted)return;G.busy=1;me.f.draw=1;await draw(me,Math.max(1,5-me.hand.length));G.busy=0;G.sel=null;G.prev=null;G.endAct()}});
 if(document.documentElement&&ART.back_draw){const s=document.documentElement.style;s.setProperty('--bkd',`url(${ART.back_draw})`);s.setProperty('--bke',`url(${ART.back_enc})`)}
-const MP={socket:null,room:null,playerId:null,players:[],host:false,started:false,error:'',pending:new Map(),promptSeq:0,currentPrompt:null,pendingPromptMessage:null,actionPlayerIndex:null};
+const MP={socket:null,room:null,playerId:null,players:[],host:false,started:false,error:'',pending:new Map(),promptSeq:0,currentPrompt:null,pendingPromptMessage:null};
 const htmlSafe=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const onlineSetupH=()=>{const r=MP.room,own=r&&r.players.find(p=>p.id===MP.playerId),allReady=!!r&&r.players.length>=2&&r.players.every(p=>p.champion),host=!!r&&r.hostId===MP.playerId;
  if(!r)return`<div class="setup"><button class="g homeb" data-a="room-home">← Home</button><div class="cloud"><h1>Online Multiplayer</h1></div><p class="note">Create a room and share its code, or enter a friend's code. Everyone needs an internet connection.</p><div style="max-width:380px;margin:20px auto;display:grid;gap:10px"><input id="lf-room-name" maxlength="16" autocomplete="nickname" placeholder="Your name" style="font:inherit;padding:12px;border:2px solid var(--line);border-radius:10px"><button data-a="room-create">Create a room</button><div style="display:flex;gap:8px"><input id="lf-room-code" maxlength="6" autocomplete="off" placeholder="Room code" style="font:inherit;padding:12px;min-width:0;flex:1;text-transform:uppercase;border:2px solid var(--line);border-radius:10px"><button data-a="room-join">Join</button></div></div>${MP.error?`<p class="note" role="alert" style="color:var(--bad)">${htmlSafe(MP.error)}</p>`:''}<p class="note">Room service: ${MP.socket&&MP.socket.connected?'connected':'connecting…'}</p></div>`;
@@ -752,12 +752,12 @@ function connectOnline(){if(MP.socket)return;if(typeof io!=='function'){MP.error
  s.on('game:prompt-reply',m=>finishOnlinePrompt(m.promptId,m.index,false));
  s.on('game:prompt-disconnected',m=>finishOnlinePrompt(m.promptId,0,true));
 }
-function startHostedGame(room){S.mode='multi';S.total=room.players.length;S.humans=room.players.length;S.picks=room.players.map(p=>p.champion);S.screen='setup';G=null;newGame();const hostIndex=room.players.findIndex(p=>p.id===MP.playerId);G.online={roomCode:room.code,hostIndex,playerIds:room.players.map(p=>p.id)};G.pl.forEach((p,i)=>{p.name=room.players[i].name;p.ai=false});G.view=-1;render()}
+function startHostedGame(room){S.mode='multi';S.total=room.players.length;S.humans=room.players.length;S.picks=room.players.map(p=>p.champion);S.screen='setup';G=null;newGame();const hostIndex=room.players.findIndex(p=>p.id===MP.playerId);G.online={roomCode:room.code,hostIndex,playerIds:room.players.map(p=>p.id)};G.pl.forEach((p,i)=>{p.name=room.players[i].name;p.ai=false});G.hot=false;G.view=hostIndex;render()}
 function gameSnapshot(viewIndex){const copy=x=>JSON.parse(JSON.stringify(x));const me=G.pl[viewIndex],topDiscard=G.dd.length?G.dd[G.dd.length-1]:null,visible=[...(me?me.hand:[]),...G.pl.flatMap(p=>p.items||[]),...(topDiscard?[topDiscard]:[]),...(G.disc||[]),...(G.show?[G.show]:[]),...(G.played||[]).map(x=>x.c)].filter(Boolean),map={};
  visible.forEach(c=>{map[c.uid]=copy(c)});
  const players=G.pl.map((p,i)=>{const q=copy(p);q.hand=i===viewIndex?copy(p.hand):Array(p.hand.length).fill(null);return q});
  const discard=G.dd.length?Array(G.dd.length-1).fill(null).concat([copy(topDiscard)]):[];
- return{online:{roomCode:G.online.roomCode,hostIndex:G.online.hostIndex,localIndex:viewIndex},teams:G.teams,pl:players,dk:Array(G.dk.length).fill(null),ek:Array(G.ek.length).fill(null),dd:discard,ed:Array(G.ed.length).fill(null),t:G.t,log:copy(G.log),map,encDone:G.encDone,sel:null,modal:null,hot:true,view:viewIndex,handoff:null,played:copy(G.played),logOpen:G.logOpen,iq:copy(G.iq),turnNo:G.turnNo,phaseTxt:G.phaseTxt,show:G.show?copy(G.show):null,disc:G.disc?copy(G.disc):null,over:G.over?{name:G.over.name,team:G.over.team,ch:copy(G.over.ch),i:G.over.i}:null,mode:G.mode,busy:!!G.busy,endTurn:G.endTurn,five:G.five,camp:G.camp?copy(G.camp):null};
+ return{online:{roomCode:G.online.roomCode,hostIndex:G.online.hostIndex,localIndex:viewIndex},teams:G.teams,pl:players,dk:Array(G.dk.length).fill(null),ek:Array(G.ek.length).fill(null),dd:discard,ed:Array(G.ed.length).fill(null),t:G.t,log:copy(G.log),map,encDone:G.encDone,sel:null,modal:null,hot:false,view:viewIndex,handoff:null,played:copy(G.played),logOpen:G.logOpen,iq:copy(G.iq),turnNo:G.turnNo,phaseTxt:G.phaseTxt,show:G.show?copy(G.show):null,disc:G.disc?copy(G.disc):null,over:G.over?{name:G.over.name,team:G.over.team,ch:copy(G.over.ch),i:G.over.i}:null,mode:G.mode,busy:!!G.busy,endTurn:G.endTurn,five:G.five,camp:G.camp?copy(G.camp):null};
 }
 function publishOnlineState(){if(!MP.host||!G||!G.online||!MP.socket||!MP.socket.connected)return;const states={};G.online.playerIds.forEach((id,i)=>{if(id!==MP.playerId)states[id]=gameSnapshot(i)});MP.socket.emit('game:state',states)}
 function askRemote(index,title,opts,sub){const player=MP.players[index];if(!player||!MP.socket||!MP.socket.connected){toast('That player is disconnected; choosing the first available option.');return Promise.resolve(opts[0].val)}
@@ -767,11 +767,11 @@ function showOnlinePrompt(m){if(!m||typeof m!=='object'||typeof m.promptId!=='st
 function remoteAction(action){if(!MP.socket||!MP.socket.connected){toast('Disconnected from the room server.');return}MP.socket.emit('game:action',action)}
 async function handleOnlineAction(playerId,action){if(!G||!G.online||G.busy||!action||typeof action.type!=='string')return;const index=G.online.playerIds.indexOf(playerId),p=G.pl[index];if(index<0||!p||p.ai)return;
  if(action.type==='queue'){const c=p.hand.find(x=>x&&x.uid===action.uid);if(c&&c.t==='inst'&&index!==G.t)queueInst(p,c);return}
- if(action.type==='play'){const c=p.hand.find(x=>x&&x.uid===action.uid);if(!c||index!==G.t||G.mode!=='act')return;G.busy=1;G.sel=null;G.prev=null;MP.actionPlayerIndex=index;render();try{await play(p,c);if(!G.over)await ensureView(index)}finally{MP.actionPlayerIndex=null;G.busy=0;render();if(G.endTurn||G.over)G.endAct&&G.endAct()}return}
+ if(action.type==='play'){const c=p.hand.find(x=>x&&x.uid===action.uid);if(!c||index!==G.t||G.mode!=='act')return;G.busy=1;G.sel=null;G.prev=null;render();try{await play(p,c);if(!G.over)await ensureView(index)}finally{G.busy=0;render();if(G.endTurn||G.over)G.endAct&&G.endAct()}return}
  if(index!==G.t||G.mode!=='act'||!G.endAct)return;
  if(action.type==='end'){G.endAct();return}
  if(action.type==='draw5'){if(p.f.acted)return;G.busy=1;p.f.draw=1;try{await draw(p,Math.max(1,5-p.hand.length));G.endAct()}finally{G.busy=0;render()}return}
- if(action.type==='ability'){const it=p.items.find(x=>x.uid===action.uid);if(!it)return;G.busy=1;MP.actionPlayerIndex=index;try{await useAbility(p,it);await ensureView(index)}finally{MP.actionPlayerIndex=null;G.busy=0;render()}}
+ if(action.type==='ability'){const it=p.items.find(x=>x.uid===action.uid);if(!it)return;G.busy=1;try{await useAbility(p,it);await ensureView(index)}finally{G.busy=0;render()}}
 }
 function disconnectRoom(){if(MP.socket&&MP.socket.connected)MP.socket.emit('room:leave');MP.room=null;MP.players=[];MP.playerId=null;MP.host=false;MP.started=false;MP.currentPrompt=null;MP.pendingPromptMessage=null;G=null}
 function leaveOnlineToHome(){disconnectRoom();S.mode='single';S.screen='home';render()}

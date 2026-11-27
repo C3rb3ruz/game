@@ -154,6 +154,31 @@ button:focus-visible,.cd:focus-visible{outline:3px solid var(--acc);outline-offs
 .fxcb{left:0;top:0;width:44px;height:62px;border-radius:5px;background:center/cover;border:1px solid #000;box-shadow:0 2px 6px #000}
 @media(prefers-reduced-motion:reduce){.rg,.rg .hd,.spr,.seat.turn .spw::before,.mine .spw::before{animation:none}}
 @media(max-width:760px){.spw{width:56px;height:56px}.spw.big{width:64px;height:64px}.mine small{display:none}}
+button,.cd{touch-action:manipulation}
+@media(max-height:600px){
+ html,body{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto}
+ #app{height:auto;min-height:100dvh;overflow:visible;grid-template-rows:auto minmax(180px,auto) auto;gap:6px;padding-top:4px}
+}
+@media(max-width:760px) and (max-height:600px) and (orientation:landscape){
+ :root{--cw:clamp(48px,9vw,62px)}
+ #app{grid-template-rows:auto minmax(150px,auto) auto}
+ .seats{padding:0 6px;gap:4px}
+ .seat{flex:0 0 160px;min-width:138px;padding:4px 6px;gap:2px 4px}
+ .spw{width:42px;height:42px}
+ .table{min-height:160px;padding:6px;gap:4px}
+ .pilecol{flex-direction:row;align-items:center;gap:4px}
+ .pile{font-size:10px}
+ .stack{width:calc(var(--cw)*.52)}
+ .me{grid-template-columns:minmax(100px,20%) minmax(0,1fr) minmax(108px,20%);gap:5px;padding:0 6px;align-items:center}
+ .mine{flex-direction:column;align-items:flex-start;gap:3px;padding-bottom:0}
+ .mine .top{gap:4px}
+ .mine .top .spw.big{width:42px;height:42px}
+ .mine small{display:none}
+ .hand{padding-top:0;min-height:calc(var(--cw)*1.2);margin-bottom:0;overflow-x:auto;justify-content:flex-start}
+ .hand .cd{--ov:-.4;transform:none}
+ .acts{flex-direction:column;gap:4px;padding-bottom:2px}
+ .acts button{font-size:.78rem;padding:.45em .35em}
+}
 </style></head><body><div id="app"></div><div id="fx"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script>
@@ -666,7 +691,7 @@ const tipInner=c=>{const card=cardDefinition(c);if(!card)return'';const cardBig=
 let RQ=0;
 function render(){if(RQ)return;RQ=1;requestAnimationFrame(()=>{RQ=0;paint()})}
 function paint(){const app=$('app');if(!G){app.innerHTML=S.screen==='home'?homeH():setupH();return}
- const vi=G.handoff?-1:G.view,me=vi>=0?G.pl[vi]:null;const myTurn=!!me&&G.mode==='act'&&G.t===vi&&!G.busy&&!G.modal;
+ const vi=G.online?(Number.isInteger(G.online.localIndex)?G.online.localIndex:G.online.hostIndex):G.handoff?-1:G.view,me=vi>=0?G.pl[vi]:null;const myTurn=!!me&&G.mode==='act'&&G.t===vi&&!G.busy&&!G.modal;
  const seat=q=>{const n=q.hand.length,sh=Math.min(n,9),ch=safeChampion(q.ch);const bk=Array.from({length:sh},(_,i)=>{const o=i-(sh-1)/2;return`<i class="bk" style="--r:${(o*5).toFixed(1)}deg;--y:${(Math.abs(o)*1.6).toFixed(1)}px"></i>`}).join('');
   return`<div class="seat ${q.i===G.t?'turn':''} ${q.alive?'':'dead'} ${G.teams?'tt':''}" style="--tc:${TC[q.team]}">${sprite(q)}<div class="si"><b class="ttl">${tb(q)}${htmlSafe(q.name)}</b><small>${htmlSafe(ch.n)}</small></div><div class="orow">${hearts(q,'sm')}<div class="ofan" title="${n} cards">${bk}<span class="cnt">${n}</span></div></div>${q.f.shield?'<span class="tag">🔥 shielded</span>':q.bind?'<span class="tag">⛓ bound</span>':''}</div>`};
  const now=Date.now(),last=G.dd[G.dd.length-1];
